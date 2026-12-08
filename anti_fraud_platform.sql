@@ -24,7 +24,6 @@ CREATE TABLE sys_user (
   phone         VARCHAR(20)  DEFAULT NULL COMMENT '手机号',
   avatar        VARCHAR(255) DEFAULT NULL COMMENT '头像URL',
   gender        TINYINT      DEFAULT 0 COMMENT '性别 0未知 1男 2女',
-  id_card_no    VARCHAR(32)  DEFAULT NULL COMMENT '身份证号(脱敏存储)',
   total_points  INT          NOT NULL DEFAULT 0 COMMENT '累计积分(用于头衔解锁)',
   level_points  INT          NOT NULL DEFAULT 0 COMMENT '当前可用积分(可消耗)',
   title_id      BIGINT UNSIGNED DEFAULT NULL COMMENT '当前展示头衔ID',
