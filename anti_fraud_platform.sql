@@ -45,7 +45,6 @@ CREATE TABLE sys_admin (
   password_hash VARCHAR(128) NOT NULL COMMENT '密码(加密存储)',
   real_name     VARCHAR(64)  DEFAULT NULL COMMENT '姓名',
   phone         VARCHAR(20)  DEFAULT NULL COMMENT '手机号',
-  role          VARCHAR(32)  NOT NULL DEFAULT 'operator' COMMENT '角色 super_admin超级管理员 auditor审核员 operator运营',
   status        TINYINT      NOT NULL DEFAULT 1 COMMENT '状态 0禁用 1正常',
   last_login_at DATETIME     DEFAULT NULL COMMENT '最后登录时间',
   created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -121,12 +120,38 @@ CREATE TABLE court_case (
   source_url    VARCHAR(512) DEFAULT NULL COMMENT '裁判文书原文链接',
   content_hash  VARCHAR(64)  DEFAULT NULL COMMENT '原文指纹(去重)',
   data_date     DATE         NOT NULL COMMENT '数据归属日期(用于按天统计)',
+  seq_no           INT           DEFAULT NULL COMMENT '爬虫序号(Excel序号)',
+  cause            VARCHAR(255)  DEFAULT NULL COMMENT '案由',
+  case_category    VARCHAR(64)   DEFAULT NULL COMMENT '案件类型(如刑事)',
+  doc_type         VARCHAR(64)   DEFAULT NULL COMMENT '文书类型(判决书/决定书等)',
+  trial_procedure  VARCHAR(64)   DEFAULT NULL COMMENT '审理程序(如刑事一审)',
+  court_level      VARCHAR(32)   DEFAULT NULL COMMENT '法院层级(基层/中级/高级)',
+  province         VARCHAR(32)   DEFAULT NULL COMMENT '省份(原始文本)',
+  publish_date     DATE          DEFAULT NULL COMMENT '发布日期',
+  parties          TEXT          DEFAULT NULL COMMENT '当事人',
+  presiding_judge  VARCHAR(255)  DEFAULT NULL COMMENT '审判长/审判员',
+  clerk            VARCHAR(128)  DEFAULT NULL COMMENT '书记员',
+  is_fraud         TINYINT       NOT NULL DEFAULT 0 COMMENT '是否电诈 0否 1是',
+  fraud_method     VARCHAR(255)  DEFAULT NULL COMMENT '电诈手法',
+  sentence_months  INT           DEFAULT NULL COMMENT '刑期(月)',
+  crime_channel    VARCHAR(128)  DEFAULT NULL COMMENT '作案渠道',
+  related_charges  VARCHAR(255)  DEFAULT NULL COMMENT '关联罪名',
+  legal_basis      TEXT          DEFAULT NULL COMMENT '法律依据',
+  court_opinion    TEXT          DEFAULT NULL COMMENT '本院认为(摘要)',
+  collect_time     DATETIME      DEFAULT NULL COMMENT '采集时间',
+  quality_flag     VARCHAR(64)   DEFAULT NULL COMMENT '质量标记',
+  full_text        LONGTEXT      DEFAULT NULL COMMENT '判决书全文',
+  trial_level      VARCHAR(32)   DEFAULT NULL COMMENT '审级',
+  crime_process    TEXT          DEFAULT NULL COMMENT '作案过程',
+  crime_process_sum TEXT         DEFAULT NULL COMMENT '作案过程概括',
+  doc_id           VARCHAR(128)  DEFAULT NULL COMMENT '裁判文书网原始doc_id(去重键)',
   created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '入库时间',
   PRIMARY KEY (id),
   UNIQUE KEY uk_case_no (case_no),
   KEY idx_case_type (fraud_type_id),
   KEY idx_case_region (region_code),
-  KEY idx_case_date (data_date)
+  KEY idx_case_date (data_date),
+  KEY idx_case_doc (doc_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='裁判文书案件表';
 
 -- 2.4 每日案件统计（每天新增 / 全国汇总）
@@ -175,7 +200,6 @@ CREATE TABLE warn_subscribe (
   subscribe_name VARCHAR(128) NOT NULL COMMENT '订阅名称',
   fraud_type_id BIGINT UNSIGNED DEFAULT NULL COMMENT '关注诈骗类型(NULL=全部)',
   region_code   VARCHAR(16)  DEFAULT NULL COMMENT '关注地区(NULL=全国)',
-  channel       VARCHAR(32)  NOT NULL DEFAULT 'station' COMMENT '推送渠道 station站内 sms短信 email邮件',
   frequency     VARCHAR(16)  NOT NULL DEFAULT 'daily' COMMENT '频率 realtime实时 daily每日 weekly每周',
   status        TINYINT      NOT NULL DEFAULT 1 COMMENT '状态 0关闭 1开启',
   created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -269,7 +293,7 @@ CREATE TABLE sim_scene (
 CREATE TABLE sim_dialogue (
   id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '对话节点ID',
   scene_id    BIGINT UNSIGNED NOT NULL COMMENT '情景ID',
-  role        VARCHAR(32)  NOT NULL COMMENT '角色 scammer骗子 user用户 system系统',
+  role        VARCHAR(32)  NOT NULL COMMENT '角色 scammer骗子(系统扮演) user受骗者(用户从sim_option三选项中选回复)',
   content     VARCHAR(1024) NOT NULL COMMENT '对话内容',
   node_order  INT          NOT NULL DEFAULT 1 COMMENT '节点顺序',
   voice_text  VARCHAR(1024) DEFAULT NULL COMMENT 'TTS朗读文本(可与content不同)',
@@ -296,7 +320,7 @@ CREATE TABLE sim_end (
   id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '结局ID',
   scene_id    BIGINT UNSIGNED NOT NULL COMMENT '情景ID',
   end_name    VARCHAR(128) NOT NULL COMMENT '结局名称',
-  end_type    VARCHAR(32)  NOT NULL COMMENT '类型 safe安全被骗 trapped被骗 warned及时止损',
+  end_type    VARCHAR(32)  NOT NULL COMMENT '类型 not_scammed未被骗 scammed被骗 stopped及时止损',
   min_score   INT          NOT NULL DEFAULT 0 COMMENT '触发最低分',
   max_score   INT          NOT NULL DEFAULT 100 COMMENT '触发最高分',
   description VARCHAR(1024) DEFAULT NULL COMMENT '结局描述',
@@ -723,7 +747,7 @@ CREATE TABLE pk_line (
   id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '句子ID',
   scene_id     BIGINT UNSIGNED NOT NULL COMMENT '情景ID',
   line_order   INT          NOT NULL DEFAULT 1 COMMENT '句子顺序',
-  speaker      VARCHAR(32)  NOT NULL DEFAULT 'scammer' COMMENT '说话角色',
+  speaker      VARCHAR(32)  NOT NULL DEFAULT 'scammer' COMMENT '说话角色 scammer骗子 victim受骗者(系统逐段展示供用户判断)',
   content      VARCHAR(1024) NOT NULL COMMENT '话术内容',
   intents      TEXT         NOT NULL COMMENT '意图选项(JSON数组)',
   correct_intent VARCHAR(64) NOT NULL COMMENT '正确意图',
@@ -818,7 +842,6 @@ CREATE TABLE user_learning (
   user_id     BIGINT UNSIGNED NOT NULL COMMENT '用户ID',
   target_type VARCHAR(16)  NOT NULL COMMENT '类型 news/video/case/knowledge',
   target_id   BIGINT UNSIGNED NOT NULL COMMENT '目标ID',
-  progress    INT          NOT NULL DEFAULT 0 COMMENT '学习进度(%)',
   duration_sec INT         NOT NULL DEFAULT 0 COMMENT '累计时长(秒)',
   last_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '最近学习时间',
   PRIMARY KEY (id),
@@ -936,3 +959,129 @@ CREATE TABLE IF NOT EXISTS user_title (
   UNIQUE KEY uk_user_title (user_id, title_id),
   KEY idx_ut_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户头衔解锁记录表';
+
+-- =============================================================
+-- 十二、个人中心 · 资料展示与浏览记录
+-- =============================================================
+
+-- 12.1 个人中心资料展示表
+CREATE TABLE IF NOT EXISTS user_profile (
+  id             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '资料ID',
+  user_id        BIGINT UNSIGNED NOT NULL COMMENT '用户ID',
+  signature      VARCHAR(255)  DEFAULT NULL COMMENT '个性签名',
+  birthday       DATE          DEFAULT NULL COMMENT '生日',
+  occupation     VARCHAR(64)   DEFAULT NULL COMMENT '职业/身份',
+  region_code    VARCHAR(16)   DEFAULT NULL COMMENT '所在地区',
+  background_url VARCHAR(255)  DEFAULT NULL COMMENT '个人主页背景图URL',
+  interest_tags  VARCHAR(255)  DEFAULT NULL COMMENT '兴趣标签(JSON数组)',
+  verify_badge   TINYINT       NOT NULL DEFAULT 0 COMMENT '认证标识 0无 1实名 2达人',
+  privacy        TINYINT       NOT NULL DEFAULT 0 COMMENT '主页隐私 0公开 1仅自己',
+  show_points    TINYINT       NOT NULL DEFAULT 1 COMMENT '是否公开展示积分头衔 0否 1是',
+  created_at     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  updated_at     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_profile_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='个人中心资料展示表';
+
+-- 12.2 用户浏览记录表（个人中心）
+CREATE TABLE IF NOT EXISTS user_browse_record (
+  id             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '浏览记录ID',
+  user_id        BIGINT UNSIGNED NOT NULL COMMENT '用户ID',
+  target_type    VARCHAR(16)   NOT NULL COMMENT '类型 news资讯 video视频 case案例 knowledge知识',
+  target_id      BIGINT UNSIGNED NOT NULL COMMENT '目标ID',
+  title_snapshot VARCHAR(255)  DEFAULT NULL COMMENT '标题快照(目标删除后仍可显示)',
+  cover_snapshot VARCHAR(255)  DEFAULT NULL COMMENT '封面快照',
+  duration_sec   INT           NOT NULL DEFAULT 0 COMMENT '本次停留时长(秒)',
+  browse_at      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '浏览时间',
+  PRIMARY KEY (id),
+  KEY idx_br_user (user_id, browse_at),
+  KEY idx_br_target (target_type, target_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户浏览记录表(个人中心)';
+
+-- =============================================================
+-- 十三、管理端 · 内容上传 / 审核 / 统计 / 用户管理 / 回收站
+-- =============================================================
+
+-- 13.1 图文科普表（管理员上传）
+CREATE TABLE IF NOT EXISTS graphic_post (
+  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '图文ID',
+  title         VARCHAR(255)  NOT NULL COMMENT '标题',
+  summary       VARCHAR(512)  DEFAULT NULL COMMENT '摘要',
+  content       TEXT          NOT NULL COMMENT '图文内容(富文本HTML)',
+  cover_url     VARCHAR(255)  DEFAULT NULL COMMENT '封面图URL',
+  image_urls    TEXT          DEFAULT NULL COMMENT '配图URL列表(JSON数组)',
+  fraud_type_id BIGINT UNSIGNED DEFAULT NULL COMMENT '关联诈骗类型',
+  sort_no       INT           NOT NULL DEFAULT 0 COMMENT '排序',
+  status        TINYINT       NOT NULL DEFAULT 0 COMMENT '状态 0草稿 1发布',
+  view_count    INT           NOT NULL DEFAULT 0 COMMENT '浏览量',
+  published_at  DATETIME      DEFAULT NULL COMMENT '发布时间',
+  created_by    BIGINT UNSIGNED DEFAULT NULL COMMENT '上传管理员ID',
+  created_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  updated_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (id),
+  KEY idx_gp_type (fraud_type_id),
+  KEY idx_gp_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='图文科普表(管理员上传)';
+
+-- 13.2 论坛内容审核记录表
+CREATE TABLE IF NOT EXISTS forum_audit (
+  id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '审核记录ID',
+  biz_type     VARCHAR(16)   NOT NULL COMMENT '类型 post帖子 comment评论',
+  biz_id       BIGINT UNSIGNED NOT NULL COMMENT '目标ID',
+  admin_id     BIGINT UNSIGNED NOT NULL COMMENT '审核管理员ID',
+  audit_result TINYINT       NOT NULL COMMENT '结果 1通过 2驳回 3删除',
+  opinion      VARCHAR(512)  DEFAULT NULL COMMENT '审核意见',
+  audited_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '审核时间',
+  PRIMARY KEY (id),
+  KEY idx_fa_biz (biz_type, biz_id),
+  KEY idx_fa_admin (admin_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='论坛内容审核记录表';
+
+-- 13.3 平台运营每日统计表
+CREATE TABLE IF NOT EXISTS stat_platform_daily (
+  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '统计ID',
+  stat_date     DATE          NOT NULL COMMENT '统计日期',
+  user_total    INT           NOT NULL DEFAULT 0 COMMENT '累计用户数',
+  user_new      INT           NOT NULL DEFAULT 0 COMMENT '当日新增用户',
+  post_total    INT           NOT NULL DEFAULT 0 COMMENT '帖子总数',
+  post_new      INT           NOT NULL DEFAULT 0 COMMENT '当日新增帖子',
+  verify_total  INT           NOT NULL DEFAULT 0 COMMENT '累计核实工单',
+  verify_new    INT           NOT NULL DEFAULT 0 COMMENT '当日新增核实',
+  quiz_total    INT           NOT NULL DEFAULT 0 COMMENT '累计答题次数',
+  pk_total      INT           NOT NULL DEFAULT 0 COMMENT '累计PK次数',
+  browse_total  INT           NOT NULL DEFAULT 0 COMMENT '累计科普浏览',
+  judge_total   INT           NOT NULL DEFAULT 0 COMMENT '累计判官投票',
+  created_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '生成时间',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_stat_date (stat_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='平台运营每日统计表';
+
+-- 13.4 用户管理操作记录表
+CREATE TABLE IF NOT EXISTS user_ban_record (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '记录ID',
+  user_id    BIGINT UNSIGNED NOT NULL COMMENT '用户ID',
+  admin_id   BIGINT UNSIGNED NOT NULL COMMENT '操作管理员ID',
+  action     TINYINT       NOT NULL COMMENT '操作 0禁用 1启用 2封禁 3解封 4资料重置',
+  reason     VARCHAR(512)  DEFAULT NULL COMMENT '操作原因',
+  ban_until  DATETIME      DEFAULT NULL COMMENT '封禁截止时间(永久为空)',
+  created_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '操作时间',
+  PRIMARY KEY (id),
+  KEY idx_ubr_user (user_id),
+  KEY idx_ubr_admin (admin_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户管理操作记录表';
+
+-- 13.5 删除内容回收站表
+CREATE TABLE IF NOT EXISTS deleted_content (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '记录ID',
+  biz_type        VARCHAR(16)   NOT NULL COMMENT '类型 post帖子 comment评论 news资讯 video视频 case案例',
+  biz_id          BIGINT UNSIGNED NOT NULL COMMENT '原内容ID',
+  title_snapshot  VARCHAR(255)  DEFAULT NULL COMMENT '标题快照',
+  content_snapshot TEXT         DEFAULT NULL COMMENT '内容快照',
+  owner_id        BIGINT UNSIGNED DEFAULT NULL COMMENT '原作者/提交用户ID',
+  admin_id        BIGINT UNSIGNED DEFAULT NULL COMMENT '删除管理员ID',
+  delete_reason   VARCHAR(512)  DEFAULT NULL COMMENT '删除原因',
+  deleted_at      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '删除时间',
+  PRIMARY KEY (id),
+  KEY idx_dc_biz (biz_type, biz_id),
+  KEY idx_dc_admin (admin_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='删除内容回收站表';
