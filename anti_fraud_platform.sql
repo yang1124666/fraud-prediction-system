@@ -489,7 +489,8 @@ CREATE TABLE science_video (
   published_at  DATETIME     DEFAULT NULL COMMENT '发布时间',
   created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   PRIMARY KEY (id),
-  KEY idx_video_type (fraud_type_id)
+  KEY idx_video_type (fraud_type_id),
+  KEY idx_video_publish (published_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='视频科普表';
 
 -- 5.3 案例分析
@@ -508,7 +509,8 @@ CREATE TABLE case_study (
   published_at  DATETIME     DEFAULT NULL COMMENT '发布时间',
   created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   PRIMARY KEY (id),
-  KEY idx_case_study_type (fraud_type_id)
+  KEY idx_case_study_type (fraud_type_id),
+  KEY idx_case_study_publish (published_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='诈骗案例分析表';
 
 -- 5.4 反诈小知识
@@ -520,9 +522,11 @@ CREATE TABLE knowledge (
   cover_url     VARCHAR(255) DEFAULT NULL COMMENT '配图',
   sort_no       INT          NOT NULL DEFAULT 0 COMMENT '排序',
   status        TINYINT      NOT NULL DEFAULT 1 COMMENT '状态',
+  published_at  DATETIME     DEFAULT NULL COMMENT '发布时间(用于按时间筛选)',
   created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   PRIMARY KEY (id),
-  KEY idx_know_type (fraud_type_id)
+  KEY idx_know_type (fraud_type_id),
+  KEY idx_know_publish (published_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='反诈小知识表';
 
 -- 5.5 知识图谱节点（诈骗类型 -> 阶段 -> 细节：行为/话术/心理/案例/避免）
@@ -555,15 +559,17 @@ CREATE TABLE kg_edge (
 
 -- 5.7 视频配套题目
 CREATE TABLE video_quiz (
-  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '题目ID',
-  video_id    BIGINT UNSIGNED NOT NULL COMMENT '视频ID',
-  question    VARCHAR(1024) NOT NULL COMMENT '题目',
+  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '题目ID',
+  video_id      BIGINT UNSIGNED NOT NULL COMMENT '视频ID',
+  fraud_type_id BIGINT UNSIGNED DEFAULT NULL COMMENT '诈骗类型(冗余自视频,便于按类型筛选)',
+  question      VARCHAR(1024) NOT NULL COMMENT '题目',
   options     TEXT         NOT NULL COMMENT '选项(JSON数组)',
   answer      VARCHAR(16)  NOT NULL COMMENT '正确答案',
   analysis    VARCHAR(1024) DEFAULT NULL COMMENT '解析',
   sort_no     INT          NOT NULL DEFAULT 0 COMMENT '排序',
   PRIMARY KEY (id),
-  KEY idx_vq_video (video_id)
+  KEY idx_vq_video (video_id),
+  KEY idx_vq_type (fraud_type_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='视频配套题目表';
 
 -- 5.8 AI 问答题库
@@ -585,17 +591,20 @@ CREATE TABLE quiz_question (
 
 -- 5.9 答题记录
 CREATE TABLE quiz_record (
-  id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '记录ID',
-  user_id      BIGINT UNSIGNED NOT NULL COMMENT '用户ID',
-  question_id  BIGINT UNSIGNED NOT NULL COMMENT '题目ID',
-  source       VARCHAR(16)  NOT NULL DEFAULT 'quiz' COMMENT '来源 quiz答题 video视频 ability测评',
+  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '记录ID',
+  user_id       BIGINT UNSIGNED NOT NULL COMMENT '用户ID',
+  question_id   BIGINT UNSIGNED NOT NULL COMMENT '题目ID',
+  fraud_type_id BIGINT UNSIGNED DEFAULT NULL COMMENT '诈骗类型(冗余自题目,用于按类型统计用户画像)',
+  source        VARCHAR(16)  NOT NULL DEFAULT 'quiz' COMMENT '来源 quiz答题 video视频 ability测评',
   user_answer  VARCHAR(64)  DEFAULT NULL COMMENT '用户答案',
   is_correct   TINYINT      NOT NULL DEFAULT 0 COMMENT '是否正确 0否 1是',
   score        INT          NOT NULL DEFAULT 0 COMMENT '得分',
   answered_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '作答时间',
   PRIMARY KEY (id),
   KEY idx_qr_user (user_id),
-  KEY idx_qr_question (question_id)
+  KEY idx_qr_question (question_id),
+  KEY idx_qr_user_type (user_id, fraud_type_id),
+  KEY idx_qr_type_correct (fraud_type_id, is_correct)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='答题记录表';
 
 -- 5.10 反诈能力测评试卷
@@ -762,13 +771,15 @@ CREATE TABLE pk_record (
   user_id      BIGINT UNSIGNED NOT NULL COMMENT '用户ID',
   scene_id     BIGINT UNSIGNED NOT NULL COMMENT '情景ID',
   answer_log   TEXT         DEFAULT NULL COMMENT '作答明细(JSON)',
-  correct_count INT         NOT NULL DEFAULT 0 COMMENT '答对句数',
-  total_count  INT          NOT NULL DEFAULT 0 COMMENT '总句数',
-  score        INT          NOT NULL DEFAULT 0 COMMENT '得分',
-  played_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '挑战时间',
+  correct_count  INT          NOT NULL DEFAULT 0 COMMENT '答对句数',
+  total_count    INT          NOT NULL DEFAULT 0 COMMENT '总句数',
+  score          INT          NOT NULL DEFAULT 0 COMMENT '得分(本次挑战积分)',
+  points_granted TINYINT      NOT NULL DEFAULT 0 COMMENT '积分是否已发放 0否 1是(防重复结算)',
+  played_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '挑战时间',
   PRIMARY KEY (id),
   KEY idx_pk_rec_user (user_id),
-  KEY idx_pk_rec_scene (scene_id)
+  KEY idx_pk_rec_scene (scene_id),
+  KEY idx_pk_rec_played (played_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='话术识别PK记录表';
 
 -- =============================================================
@@ -927,7 +938,8 @@ CREATE TABLE IF NOT EXISTS points_record (
   created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '变动时间',
   PRIMARY KEY (id),
   KEY idx_pr_user (user_id, created_at),
-  KEY idx_pr_biz (biz_type, biz_id)
+  KEY idx_pr_biz (biz_type, biz_id),
+  KEY idx_pr_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='积分流水表';
 
 -- 11.3 头衔配置（积分门槛）
@@ -977,10 +989,17 @@ CREATE TABLE IF NOT EXISTS user_profile (
   verify_badge   TINYINT       NOT NULL DEFAULT 0 COMMENT '认证标识 0无 1实名 2达人',
   privacy        TINYINT       NOT NULL DEFAULT 0 COMMENT '主页隐私 0公开 1仅自己',
   show_points    TINYINT       NOT NULL DEFAULT 1 COMMENT '是否公开展示积分头衔 0否 1是',
+  main_fraud_type_id BIGINT UNSIGNED DEFAULT NULL COMMENT '最易受骗的诈骗类型ID(画像主类型)',
+  profile_risk_level TINYINT       NOT NULL DEFAULT 1 COMMENT '整体受骗风险等级 1低 2中 3高',
+  profile_score      INT           NOT NULL DEFAULT 0 COMMENT '反诈能力综合分 0-100(越高越安全)',
+  profile_summary    VARCHAR(512)  DEFAULT NULL COMMENT '画像描述(如:对刷单返利类话术易感)',
+  profile_updated_at DATETIME      DEFAULT NULL COMMENT '画像更新时间',
+  show_profile       TINYINT       NOT NULL DEFAULT 1 COMMENT '是否公开展示画像 0否 1是',
   created_at     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   updated_at     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (id),
-  UNIQUE KEY uk_profile_user (user_id)
+  UNIQUE KEY uk_profile_user (user_id),
+  KEY idx_profile_risk (profile_risk_level)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='个人中心资料展示表';
 
 -- 12.2 用户浏览记录表（个人中心）
@@ -997,6 +1016,26 @@ CREATE TABLE IF NOT EXISTS user_browse_record (
   KEY idx_br_user (user_id, browse_at),
   KEY idx_br_target (target_type, target_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户浏览记录表(个人中心)';
+
+-- 12.3 用户诈骗类型画像（按类型聚合答题结果，答题时增量更新）
+CREATE TABLE user_fraud_profile (
+  id                BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '画像ID',
+  user_id           BIGINT UNSIGNED NOT NULL COMMENT '用户ID',
+  fraud_type_id     BIGINT UNSIGNED NOT NULL COMMENT '诈骗类型ID',
+  answer_count      INT             NOT NULL DEFAULT 0 COMMENT '该类型答题总数',
+  correct_count     INT             NOT NULL DEFAULT 0 COMMENT '答对题数',
+  wrong_count       INT             NOT NULL DEFAULT 0 COMMENT '答错题数',
+  wrong_rate        DECIMAL(5,2)    NOT NULL DEFAULT 0.00 COMMENT '错误率(%)',
+  risk_score        INT             NOT NULL DEFAULT 0 COMMENT '易受骗风险分 0-100(越高越易受骗)',
+  risk_level        TINYINT         NOT NULL DEFAULT 1 COMMENT '风险等级 1低 2中 3高',
+  first_answered_at DATETIME        DEFAULT NULL COMMENT '首次作答时间',
+  last_answered_at  DATETIME        DEFAULT NULL COMMENT '最近作答时间',
+  updated_at        DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_ufp_user_type (user_id, fraud_type_id),
+  KEY idx_ufp_user_risk (user_id, risk_level),
+  KEY idx_ufp_type (fraud_type_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户诈骗类型易感画像表';
 
 -- =============================================================
 -- 十三、管理端 · 内容上传 / 审核 / 统计 / 用户管理 / 回收站
@@ -1020,7 +1059,8 @@ CREATE TABLE IF NOT EXISTS graphic_post (
   updated_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (id),
   KEY idx_gp_type (fraud_type_id),
-  KEY idx_gp_status (status)
+  KEY idx_gp_status (status),
+  KEY idx_gp_publish (published_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='图文科普表(管理员上传)';
 
 -- 13.2 论坛内容审核记录表
@@ -1085,3 +1125,40 @@ CREATE TABLE IF NOT EXISTS deleted_content (
   KEY idx_dc_biz (biz_type, biz_id),
   KEY idx_dc_admin (admin_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='删除内容回收站表';
+
+-- =============================================================
+-- 十四、用户画像 · 套次测评报告与个性化推荐
+-- =============================================================
+
+-- 14.1 套次画像主表（每做完一套测评生成一条）
+CREATE TABLE IF NOT EXISTS ability_report (
+  id                 BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '报告ID',
+  user_id            BIGINT UNSIGNED NOT NULL COMMENT '用户ID',
+  ability_record_id  BIGINT UNSIGNED NOT NULL COMMENT '关联的测评记录ID',
+  paper_id           BIGINT UNSIGNED NOT NULL COMMENT '试卷ID',
+  total_score        INT             NOT NULL DEFAULT 0 COMMENT '本次总分',
+  correct_rate       DECIMAL(5,2)    NOT NULL DEFAULT 0.00 COMMENT '本次正确率(%)',
+  weak_type_id       BIGINT UNSIGNED DEFAULT NULL COMMENT '本次防范最弱的类型ID',
+  strong_type_id     BIGINT UNSIGNED DEFAULT NULL COMMENT '本次防范最强的类型ID',
+  overall_risk_level TINYINT         NOT NULL DEFAULT 1 COMMENT '本次整体风险等级 1低 2中 3高',
+  created_at         DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '生成时间',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_arp_record (ability_record_id),
+  KEY idx_arp_user (user_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='套次画像主表';
+
+-- 14.2 套次画像类型明细表（本套里每个诈骗类型一条）
+CREATE TABLE IF NOT EXISTS ability_report_type (
+  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '明细ID',
+  report_id     BIGINT UNSIGNED NOT NULL COMMENT '报告ID',
+  fraud_type_id BIGINT UNSIGNED NOT NULL COMMENT '诈骗类型ID',
+  answer_count  INT             NOT NULL DEFAULT 0 COMMENT '本套该类题数',
+  correct_count INT             NOT NULL DEFAULT 0 COMMENT '答对题数',
+  wrong_count   INT             NOT NULL DEFAULT 0 COMMENT '答错题数',
+  wrong_rate    DECIMAL(5,2)    NOT NULL DEFAULT 0.00 COMMENT '错误率(%)',
+  risk_score    INT             NOT NULL DEFAULT 0 COMMENT '易受骗风险分 0-100(越高越易受骗)',
+  risk_level    TINYINT         NOT NULL DEFAULT 1 COMMENT '风险等级 1低 2中 3高',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_art_report_type (report_id, fraud_type_id),
+  KEY idx_art_risk (report_id, risk_level)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='套次画像类型明细表';
